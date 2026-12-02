@@ -447,20 +447,23 @@ class ListFieldStateImpl<T, K extends keyof T, U> {
     const childState = this.getOrCreateChildState(value) as ObjectStateInternal<U>;
     // Let `.set` know this is a new row
     this._addedRows.add(value);
-    this.ensureSet();
-    this.value.splice(typeof spliceIndex === "number" ? spliceIndex : this.value.length, 0, childState.value);
+    // Splice the instance's list, not `this.value`: an observed `value` is cached, and for an unset
+    // list the cached result is a fallback `[]` that is not the instance's list
+    const list = this.ensureSet();
+    list.splice(typeof spliceIndex === "number" ? spliceIndex : list.length, 0, childState.value);
     this._valueAtom.reportChanged();
     this._requestAutoSave();
   }
 
   remove(indexOrValue: number | U): void {
-    this.ensureSet();
+    // Splice the instance's list, not `this.value` (see `add`)
+    const list = this.ensureSet();
     if (typeof indexOrValue === "number") {
-      this.value.splice(indexOrValue, 1);
+      list.splice(indexOrValue, 1);
     } else {
-      const index = this.value.findIndex((v) => v === indexOrValue);
+      const index = list.findIndex((v) => v === indexOrValue);
       if (index > -1) {
-        this.value.splice(index, 1);
+        list.splice(index, 1);
       }
     }
     this._valueAtom.reportChanged();
@@ -504,11 +507,12 @@ class ListFieldStateImpl<T, K extends keyof T, U> {
     this._originalValueAtom.reportChanged();
   }
 
-  ensureSet() {
-    // Our callers, `add` and `remove`, report the change once they have spliced the list
+  /** Returns the instance's list, creating it if it is unset. */
+  ensureSet(): U[] {
     if (!this._parentInstance[this._key]) {
       (this._parentInstance as any)[this._key] = [];
     }
+    return this._parentInstance[this._key] as any as U[];
   }
 
   /**
