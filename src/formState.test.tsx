@@ -192,6 +192,30 @@ describe("formState", () => {
     expect(ticks).toEqual(3);
   });
 
+  it("can add to an unset list while its value is observed", () => {
+    // Given an author whose books are unset
+    const a1: AuthorInput = { firstName: "a1" };
+    const state = createAuthorInputState(a1);
+    // And an observer of the books' value
+    let numBooks: any;
+    autorun(() => {
+      numBooks = state.books.value.length;
+    });
+    expect(numBooks).toEqual(0);
+    // When a book is added
+    const b1 = { title: "t1" };
+    state.books.add(b1);
+    // Then the book is in the instance's list, and has a row
+    expect(a1.books).toEqual([b1]);
+    expect(state.books.rows.length).toEqual(1);
+    expect(numBooks).toEqual(1);
+    // And when it is removed
+    state.books.remove(0);
+    // Then the list is empty again
+    expect(a1.books).toEqual([]);
+    expect(numBooks).toEqual(0);
+  });
+
   it("list value can refresh on undefined", () => {
     // Given a list field that is currently []
     const a1: AuthorInput = { firstName: "a1", books: [] };
