@@ -30,10 +30,15 @@ export type FragmentFieldConfig = {
   type: "fragment";
 };
 
+/** Normalizes a non-empty edit without changing the field's type. */
+export type ValueTransform<V> = (value: V) => V;
+
 /** Field configuration for primitive values, i.e. strings/numbers/Dates/user-defined types. */
 export type ValueFieldConfig<V> = {
   type: "value";
   rules?: Rule<V | null | undefined>[];
+  /** Applied to local edits before validation and dirty checks. Initial values, refreshes and resets bypass it. */
+  transform?: ValueTransform<NonNullable<V>>;
   /**
    * If true, marks this field as the id, which will be used for things like "always include in changedValue".
    *

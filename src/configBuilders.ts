@@ -4,6 +4,7 @@ import {
   type ObjectConfig,
   type ObjectFieldConfig,
   type ValueFieldConfig,
+  type ValueTransform,
 } from "src/config";
 import { type Fragment, type ObjectState } from "src/fields/objectField";
 import { type Rule, required } from "src/rules";
@@ -55,10 +56,14 @@ export type ObjectConfigBuilderFields<T> = {
     ? FragmentFieldConfigBuilder
     : T[P] extends Array<infer U> | null | undefined
       ? U extends Builtin
-        ? ValueFieldConfigBuilder<T[P]>
+        ? ValueBuilderFor<T[P]>
         : ListFieldConfigBuilder<U>
-      : ValueFieldConfigBuilder<T[P]> | ObjectConfigBuilder<T[P]>;
+      : ValueBuilderFor<T[P]> | ObjectConfigBuilder<T[P]>;
 };
+
+// Check the resulting config, so a reusable builder only needs to preserve
+// the field's exact type if it actually has a transform.
+type ValueBuilderFor<V> = { build(): ValueFieldConfig<V> };
 
 export interface FragmentFieldConfigBuilder {
   build(): FragmentFieldConfig;
@@ -85,8 +90,8 @@ export class ObjectConfigBuilder<T> {
 }
 
 /** Provides a fluent DSL for building up a value's config. */
-export class ValueFieldConfigBuilder<V> {
-  private config: ValueFieldConfig<V> = { type: "value", rules: [] };
+export class ValueFieldConfigBuilder<V, F extends ValueTransform<NonNullable<V>> = never> {
+  private config: Omit<ValueFieldConfig<V>, "transform"> & { transform?: F } = { type: "value", rules: [] };
 
   /** Marks the field as required, keeping any rules that were already added. */
   req(): this {
@@ -98,6 +103,15 @@ export class ValueFieldConfigBuilder<V> {
   readOnly(): this {
     this.config.readOnly = true;
     return this;
+  }
+
+  /** Normalizes each non-empty edit, e.g. `f.value<string>().transform((code) => code.toUpperCase())`. */
+  transform(transform: unknown extends V ? never : ValueTransform<NonNullable<V>>) {
+    // Adding a transform narrows which fields can use this config. Keep any
+    // existing uses of the original builder (and its rules) unchanged.
+    const next = new ValueFieldConfigBuilder<V, ValueTransform<NonNullable<V>>>();
+    next.config = { ...this.config, rules: this.config.rules?.slice(), transform };
+    return next;
   }
 
   /** Marks the field as local only. */
@@ -118,7 +132,7 @@ export class ValueFieldConfigBuilder<V> {
     return this;
   }
 
-  build(): ValueFieldConfig<V> {
+  build() {
     return this.config;
   }
 }

@@ -541,6 +541,7 @@ function newChildField<T>(
       config.readOnly ?? false,
       config.strictOrder ?? true,
       maybeAutoSave,
+      config.transform,
     );
   } else if (config.type === "list") {
     return newListFieldState(

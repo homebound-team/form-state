@@ -96,6 +96,27 @@ These are usually simple/mechanistic changes, but nonetheless just some boilerpl
 
 # Other Features
 
+## Transforming field edits
+
+To keep a product code in upper case wherever it's edited, configure a transform on the value field.
+
+```ts
+const config = f.config<{ code?: string | null }>({
+  code: f
+    .value<string>()
+    .transform((code) => code.toUpperCase())
+    .req(),
+});
+```
+
+The equivalent plain field config is `{ type: "value", transform: (code) => code.toUpperCase(), rules: [required] }`.
+
+Use the builder returned by `.transform()`. It copies the existing rules so you can reuse the original builder for fields that should keep the text as entered.
+
+The transform runs when you edit a field through `.value`, `.set()`, or a parent form's `.set()`. Validation, dirty checks, and auto-save all see the returned value. For example, entering `abc` when the saved code is `ABC` leaves the field clean.
+
+Use a pure function that returns the same type it receives. Clearing the field with `null`, `undefined`, or `""` skips the transform. Returning `""` clears a string field. The usual trimming on blur does not run the transform a second time. Initial values, server refreshes, and `revertChanges()` keep their original spelling.
+
 ## Incremental changedValue/dirty Management
 
 In general, we have two types of forms:

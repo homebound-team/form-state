@@ -9,6 +9,7 @@ import {
   reaction,
   toJS,
 } from "mobx";
+import { type ValueTransform } from "src/config";
 import { type ObjectState } from "src/fields/objectField";
 import { deactivateSubscriptions, registerSubscriptions } from "src/fields/subscriptions";
 import { newDelegateProxy } from "src/proxies";
@@ -107,6 +108,8 @@ export interface InternalSetOpts extends SetOpts {
   resetting?: boolean;
   /** `refreshing` is when `useFormState` sees a new value. */
   refreshing?: boolean;
+  /** Trimming an already transformed edit on blur is not another user edit. */
+  trimming?: boolean;
 }
 
 export interface FieldStateInternal<T, V> extends FieldState<V> {
@@ -131,6 +134,7 @@ export function newValueFieldState<T, K extends keyof T>(
   readOnly: boolean,
   strictOrder: boolean,
   maybeAutoSave: () => void,
+  transform?: ValueTransform<NonNullable<T[K]>>,
 ): FieldState<T[K] | null | undefined> {
   // Set below if we're wrapping a mobx observable, see `dispose`
   let disposeStoreReaction: (() => void) | undefined = undefined;
@@ -151,6 +155,7 @@ export function newValueFieldState<T, K extends keyof T>(
     readOnly,
     strictOrder,
     maybeAutoSave,
+    transform,
   );
 
   // If we're wrapping a mobx observer, watching for external mutations, i.e. from callers not
@@ -197,6 +202,7 @@ type ValueFieldStatePrivates =
   | "_key"
   | "_strictOrder"
   | "_requestAutoSave"
+  | "_transform"
   | "_valueAtom"
   | "_originalValueAtom"
   | "_hasInflightChangedValue"
@@ -235,6 +241,7 @@ class ValueFieldState<T, K extends keyof T> {
   private readonly _key: K;
   private readonly _strictOrder: boolean;
   private readonly _requestAutoSave: () => void;
+  private readonly _transform?: ValueTransform<NonNullable<T[K]>>;
 
   // Because we read/write the value directly back into parentInstance[key] (and the
   // original into parentCopy[key]), which are not proxies, we use atoms as our
@@ -263,6 +270,7 @@ class ValueFieldState<T, K extends keyof T> {
     readOnly: boolean,
     strictOrder: boolean,
     maybeAutoSave: () => void,
+    transform?: ValueTransform<NonNullable<T[K]>>,
   ) {
     this.key = key as string;
     this._readOnly = readOnly || false;
@@ -279,6 +287,7 @@ class ValueFieldState<T, K extends keyof T> {
     this._key = key;
     this._strictOrder = strictOrder;
     this._requestAutoSave = maybeAutoSave;
+    this._transform = transform;
     this._valueAtom = createAtom(`${String(key)}.value`);
     this._originalValueAtom = createAtom(`${String(key)}.originalValue`);
 
@@ -301,6 +310,7 @@ class ValueFieldState<T, K extends keyof T> {
       _key: false,
       _strictOrder: false,
       _requestAutoSave: false,
+      _transform: false,
       _valueAtom: false,
       _originalValueAtom: false,
       _hasInflightChangedValue: false,
@@ -430,6 +440,11 @@ class ValueFieldState<T, K extends keyof T> {
     const strictOrder = this._strictOrder;
     if (this.readOnly && !opts.resetting && !opts.refreshing) {
       throw new Error(`${this.key} is currently readOnly`);
+    }
+
+    // Transform before normalizing empty values so an edit can also clear a field.
+    if (this._transform && !opts.resetting && !opts.refreshing && !opts.trimming && !isEmpty(value)) {
+      value = this._transform(value!);
     }
 
     // If the user has deleted/emptied a value that was originally set, keep it as `null`
@@ -568,7 +583,8 @@ class ValueFieldState<T, K extends keyof T> {
         newValue = undefined;
       }
       if (newValue !== this.value) {
-        this.set(newValue as any);
+        // We're already inside maybeAutoSave. Don't reapply the transform or schedule another save.
+        this.set(newValue as any, { trimming: true, autoSave: false });
       }
     }
   }
